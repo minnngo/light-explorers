@@ -6,9 +6,9 @@ import { MISSION_ORDER, MISSIONS } from '@/data/missions';
 import { COMMON, HINT_BUTTON, HINT_DEMO, HINTS, MISSION_STRINGS, ROOM, terminalName, TUTORIAL } from '@/data/strings';
 import { challengeBoardCoach } from '@/lib/flow/challenge';
 import { canGoCompare, currentResults, judgeBoard, type MissionFocus, missionFocus } from '@/lib/flow/missionFlow';
-import { type Fix, nextFix, planFixes } from '@/lib/circuit/nextFix';
+import { type Fix, nextFix } from '@/lib/circuit/nextFix';
 import { actions } from '@/lib/store/actions';
-import { loadTutorialDone, saveTutorialDone } from '@/lib/store/persistence';
+import { loadDarkTipDone, loadTutorialDone, saveDarkTipDone, saveTutorialDone } from '@/lib/store/persistence';
 import { type Action, createInitialState, isEditable, reducer } from '@/lib/store/reducer';
 import { type BoardNote, useStore } from '@/lib/store/StoreContext';
 import { presentMembers } from '@/lib/sync/live';
@@ -87,6 +87,27 @@ export default function S4Mission() {
   // 도전 중에는 회로판과 함께 학습지도 밝게 둔다 (그만하기·지도로 돌아가기를 누를 수 있게)
   const worksheetLook = spotlight?.task === 'challenge' ? RAISED : areaLook(spotlight, 'worksheet');
 
+  // 어둡게 보기(달 버튼)가 눈에 잘 안 띈다는 의견이 있어, 이 기기에서 처음 한 번 말풍선으로 알려 준다.
+  // 화면이 어둡게 덮여 있으면(① 예상의 스포트라이트, 튜토리얼, 이야기 창, 친구 기다리기) 달 버튼도 가려지므로
+  // 회로판이 다 보이는 ② 만들기에서 띄운다. 화면 아무 데나 누르면(달 버튼 포함) 닫히고 다시 뜨지 않는다
+  const [darkTipDone, setDarkTipDone] = useState(loadDarkTipDone);
+  const showDarkTip = config.showDarkView && !darkTipDone && !dark && !storyOpen && !spotlight && !tutorial.step && !waitingFriends;
+  useEffect(() => {
+    if (!showDarkTip) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      saveDarkTipDone();
+      setDarkTipDone(true);
+    };
+    // 누른 곳의 동작(전선 잇기 등)은 막지 않고 말풍선만 닫는다
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', close, true);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', close, true);
+    };
+  }, [showDarkTip]);
+
   // 할 일이 바뀌면 밝아진 곳이 화면에 보이도록 스크롤 (태블릿에서는 학습지가 회로판 아래에 있다)
   const worksheetRef = useRef<HTMLElement>(null);
   const focusArea = focus?.area ?? null;
@@ -100,7 +121,8 @@ export default function S4Mission() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header data-cursor-anchor="header" className="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-white/70 px-4 py-2 backdrop-blur">
+      {/* z-20: 달 버튼 안내 말풍선이 아래 회로판에 가려지지 않게 (어두운 덮개 z-30보다는 아래) */}
+      <header data-cursor-anchor="header" className="relative z-20 flex flex-wrap items-center gap-3 border-b border-stone-200 bg-white/70 px-4 py-2 backdrop-blur">
         <h1 className="text-xl font-bold">{COMMON.missionTitle(MISSION_ORDER.indexOf(id) + 1, text.title)}</h1>
         <Stepper current={record.step} done={record.status === 'done'} />
         {/* 오른쪽 위: 연결 방법 다시 보기(만들기 단계) · 지도 · 어둡게 보기 · 소리 (모두 같은 알약 모양) */}
@@ -123,13 +145,24 @@ export default function S4Mission() {
           </button>
           {config.showDarkView && (
             // 아이콘만: 누르면 어두워지고(남색), 한 번 더 누르면 밝아진다. 이름은 마우스를 올리면 보인다
-            <button type="button" aria-pressed={dark} onClick={() => setDark((d) => !d)}
-              aria-label={dark ? COMMON.darkViewOff : COMMON.darkViewOn} title={dark ? COMMON.darkViewOff : COMMON.darkViewOn}
-              className={`${PILL} !size-11 justify-center !px-0 ${dark ? '!bg-indigo-950 !text-yellow-200' : ''}`}>
-              <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
-                <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
-              </svg>
-            </button>
+            <div className="relative">
+              <button type="button" aria-pressed={dark} onClick={() => setDark((d) => !d)}
+                aria-label={dark ? COMMON.darkViewOff : COMMON.darkViewOn} title={dark ? COMMON.darkViewOff : COMMON.darkViewOn}
+                className={`${PILL} !size-11 justify-center !px-0 ${dark ? '!bg-indigo-950 !text-yellow-200' : ''} ${
+                  showDarkTip ? 'ring-4 ring-amber-300' : ''}`}>
+                <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
+                  <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+                </svg>
+              </button>
+              {/* 처음 한 번: 달 버튼 아래 남색 말풍선 (밝은 배경에서 눈에 띄게. 꼬리가 버튼 가운데를 가리킨다) */}
+              {showDarkTip && (
+                <p role="status"
+                  className="pop-in absolute right-0 top-full mt-3 whitespace-nowrap rounded-xl bg-indigo-950 px-4 py-2.5 text-base font-bold text-white shadow-lg">
+                  <span aria-hidden className="absolute -top-1.5 right-4 size-3 rotate-45 bg-indigo-950" />
+                  {COMMON.darkViewTip}
+                </p>
+              )}
+            </div>
           )}
           {/* 소리 버튼 자리. 위쪽 줄은 흐림 효과 때문에 이야기 창 아래에 깔리므로,
               버튼은 이 자리에 맞춰 화면 위에 따로 띄운다 (덮개가 있어도 눌린다) */}
@@ -229,16 +262,15 @@ function BoardPanel({ boardId, result, dark, look, coach, hintsPaused, card, onM
   // 튜토리얼 중에는 힌트 말풍선이 겹치지 않게 멈춘다
   const { ready: hintReady, hint, demoReady, reveal: revealHint, revealDemo } =
     useHint(board, result, record.step === 'build' && !hintsPaused, onHintShown, REQUIRED_LEVEL[boardId]);
-  // 두 번째 힌트(시범): 한 번 켜면 회로가 작동할 때까지 끝까지 안내한다.
-  // 남은 단계를 모두 글로 보여 주고, 지금 할 단계는 회로판 위에서 튜토리얼처럼 반짝임·커서로 보여 준다.
-  // 학생이 한 단계를 하면 회로판이 바뀌고, 바뀐 회로판에서 남은 단계를 다시 계산한다
+  // 두 번째 힌트(시범): 누르면 "다음에 할 동작 하나"만 회로판 위에서 튜토리얼처럼 반짝임·커서로 보여 준다.
+  // 학생이 회로를 한 번 바꾸면(그 동작을 했든 다른 걸 했든) 시범은 끝난다.
+  // 아직 작동하지 않으면 다시 5초 → 힌트 보기 → 글 힌트 → 시범 보기 순서로, 한 걸음씩 스스로 생각하며 나아가게 한다
   const part = MISSIONS[id].part;
-  const [guiding, setGuiding] = useState(false);
+  const [demo, setDemo] = useState<{ at: number; fix: Fix } | null>(null);
   const canGuide = record.step === 'build' && !hintsPaused && !practice;
-  const plan = guiding && canGuide ? planFixes(boardId, part, board) : [];
-  // 다 고쳤거나(남은 단계 없음) 만들기 단계를 벗어나면 시범을 끈다 (다음에 또 막히면 "힌트 보기"부터)
-  if (guiding && plan.length === 0) setGuiding(false);
-  const step = plan[0];
+  // 회로가 바뀌었으면 시범을 끝낸다
+  if (demo && demo.at !== board.lastChangedAt) setDemo(null);
+  const step = demo && demo.at === board.lastChangedAt && canGuide ? demo.fix : undefined;
   const demoCoach: CoachMark | undefined = !step ? undefined
     : step.kind === 'remove' ? { wires: true, onlyWires: [[step.from, step.to]], pressWire: [step.from, step.to] }
       : step.kind === 'add' ? { terminals: [step.from, step.to] }
@@ -248,7 +280,7 @@ function BoardPanel({ boardId, result, dark, look, coach, hintsPaused, card, onM
     return f.kind === 'switch' ? HINT_DEMO.switch : HINT_DEMO[f.kind](name(f.from), name(f.to));
   };
   // 시범 보기 버튼은 지금 고칠 거리가 있을 때만
-  const canDemo = hint !== null && canGuide && nextFix(boardId, part, board) !== null;
+  const fix = hint !== null && canGuide ? nextFix(boardId, part, board) : null;
 
   let observation: string | null = null;
   if (record.step !== 'predict' && !practice) {
@@ -310,26 +342,18 @@ function BoardPanel({ boardId, result, dark, look, coach, hintsPaused, card, onM
       <p className="min-h-7 text-center font-semibold text-amber-800">{observation}</p>
       {/* 막힌 채 5초가 지나면 "힌트 보기" 버튼이 나오고, 눌러야 힌트가 회로판 아래 말풍선으로 펼쳐진다.
           회로판 위에 덮으면 부품이 가려진다 */}
-      {plan.length > 0 ? (
-        // 시범: 끝까지 할 일 목록. 지금 할 단계는 진하게 + 회로판 위 시범, 나머지는 흐리게
-        <div role="status" className="pop-in flex flex-col gap-2 rounded-2xl border-l-4 border-amber-400 bg-white px-4 py-3 shadow-sm">
+      {step ? (
+        // 시범: 지금 할 동작 하나만. 회로판 위에서도 반짝임·커서로 보여 준다
+        <div role="status" className="pop-in flex flex-col gap-1 rounded-2xl border-l-4 border-amber-400 bg-white px-4 py-3 shadow-sm">
           <p className="font-bold text-amber-800">{HINT_DEMO.title}</p>
-          <ol className="flex flex-col gap-1.5">
-            {plan.map((f, i) => (
-              <li key={i} className={`flex gap-2 ${i === 0 ? 'font-bold text-stone-900' : 'text-stone-400'}`}>
-                <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-sm ${
-                  i === 0 ? 'bg-amber-500 text-white' : 'bg-stone-100 text-stone-400'}`}>{i + 1}</span>
-                {stepText(f)}
-              </li>
-            ))}
-          </ol>
+          <p className="font-bold text-stone-900">{stepText(step)}</p>
         </div>
       ) : hint ? (
         <div role="status" className="pop-in flex flex-col gap-2 rounded-2xl border-l-4 border-amber-400 bg-white px-4 py-3 shadow-sm">
           <p>{HINTS[hint]}</p>
-          {/* 두 번째 힌트: 글 힌트를 보고 5초가 지나도 못 고쳤으면 오른쪽 아래에 "시범 보기". 누르면 끝까지 직접 보여 준다 */}
-          {canDemo && demoReady && (
-            <button type="button" onClick={() => { revealDemo(); setGuiding(true); }}
+          {/* 두 번째 힌트: 글 힌트를 보고 5초가 지나도 못 고쳤으면 오른쪽 아래에 "시범 보기". 누르면 다음 동작 하나를 보여 준다 */}
+          {fix && demoReady && (
+            <button type="button" onClick={() => { revealDemo(); setDemo({ at: board.lastChangedAt, fix }); }}
               className="pop-in flex min-h-9 items-center gap-1 self-end text-sm font-bold text-amber-700 outline-none transition hover:text-amber-900">
               {HINT_DEMO.button}
               <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.5}

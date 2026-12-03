@@ -1,7 +1,8 @@
 // 두 번째 힌트(직접 보여 주기): 지금 회로판에서 "다음에 할 한 가지"를 찾는다.
 // 바르게 작동하는 고리 회로(정답 모양)를 모두 만들어 두고, 지금 전선과 가장 적게 다른 정답을 골라
+// (똑같이 적게 다르면 전선이 X자로 덜 엇갈리는 정답, 그것도 같으면 전선 길이 합이 짧은 정답)
 // 1) 필요 없는 전선 지우기 → 2) 모자란 전선 잇기 → 3) 스위치 닫기 순서로 하나만 알려 준다.
-import { boardComponents, REQUIRED_LEVEL } from '@/data/boards';
+import { boardComponents, boardLayout, REQUIRED_LEVEL } from '@/data/boards';
 import type { BoardId, BoardState, CircuitComponent, PartKind, TerminalId } from '@/lib/types';
 import { judge } from './judge';
 
@@ -26,7 +27,27 @@ function loopEdges(order: CircuitComponent[], flips: boolean[]): Edge[] {
 
 const cache = new Map<string, Edge[][]>();
 
-/** 이 회로판에서 바르게 작동하는 정답 전선 모양들 (앞에 있을수록 "전지 → 부품 → 스위치" 순서에 가깝다) */
+type Point = { x: number; y: number };
+
+/** 전선 길이 합 (단자 사이 직선 거리) */
+function wireLength(edges: Edge[], pos: Map<TerminalId, Point>): number {
+  return edges.reduce((sum, [a, b]) => sum + Math.hypot(pos.get(a)!.x - pos.get(b)!.x, pos.get(a)!.y - pos.get(b)!.y), 0);
+}
+
+/** 전선끼리 X자로 엇갈리는 곳 수 (단자 사이를 직선으로 보고, 같은 단자에서 갈라지는 건 세지 않는다) */
+export function crossingCount(edges: readonly Edge[], pos: Map<TerminalId, Point>): number {
+  const side = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  let count = 0;
+  edges.forEach(([a1, a2], i) => edges.slice(i + 1).forEach(([b1, b2]) => {
+    if (a1 === b1 || a1 === b2 || a2 === b1 || a2 === b2) return;
+    const [p1, p2, q1, q2] = [a1, a2, b1, b2].map((t) => pos.get(t)!);
+    if (side(p1, p2, q1) * side(p1, p2, q2) < 0 && side(q1, q2, p1) * side(q1, q2, p2) < 0) count++;
+  }));
+  return count;
+}
+
+/** 이 회로판에서 바르게 작동하는 정답 전선 모양들. 전선이 덜 엇갈리고 짧은 것부터 (nextFix는 비용이 같으면 앞의 것을 고른다).
+ * 스위치처럼 어느 쪽 단자로 이어도 되는 부품은, 이렇게 고르지 않으면 전선이 X자로 엇갈리는 정답이 먼저 나올 수 있다 */
 export function solutions(board: BoardId, part: PartKind): Edge[][] {
   const id = `${board}:${part}`;
   const hit = cache.get(id);
@@ -46,8 +67,12 @@ export function solutions(board: BoardId, part: PartKind): Edge[][] {
       if (r.reason === 'OK' && r.level === REQUIRED_LEVEL[board]) found.push(edges);
     }
   }
-  cache.set(id, found);
-  return found;
+  // 회로판 위 단자 자리로 엇갈림 수와 전선 길이를 재서 보기 좋은 정답부터 둔다
+  const pos = new Map(boardLayout(board, part).flatMap((l) => l.terminals.map((t) => [t.id, t] as const)));
+  const score = (edges: Edge[]) => ({ edges, crossings: crossingCount(edges, pos), len: wireLength(edges, pos) });
+  const sorted = found.map(score).sort((x, y) => x.crossings - y.crossings || x.len - y.len).map((x) => x.edges);
+  cache.set(id, sorted);
+  return sorted;
 }
 
 /** 지금 회로판에서 다음에 할 한 가지. 이미 바르게 작동하면 null */

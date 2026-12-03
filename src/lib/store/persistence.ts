@@ -29,6 +29,7 @@ export function clearLocal(): void {
   try {
     window.localStorage.removeItem(KEY);
     window.localStorage.removeItem(TUTORIAL_KEY); // 다음 모둠은 튜토리얼을 다시 본다
+    window.localStorage.removeItem(DARK_TIP_KEY); // 어둡게 보기 안내도 다시
   } catch {}
 }
 
@@ -46,6 +47,23 @@ export function loadTutorialDone(): boolean {
 export function saveTutorialDone(): void {
   try {
     window.localStorage.setItem(TUTORIAL_KEY, '1');
+  } catch {}
+}
+
+// ───────────── "달 버튼으로 어둡게 보기" 안내를 이 기기에서 이미 닫았는지 ─────────────
+const DARK_TIP_KEY = 'light-explorers:dark-tip-done:v1';
+
+export function loadDarkTipDone(): boolean {
+  try {
+    return window.localStorage.getItem(DARK_TIP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveDarkTipDone(): void {
+  try {
+    window.localStorage.setItem(DARK_TIP_KEY, '1');
   } catch {}
 }
 

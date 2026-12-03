@@ -6,9 +6,11 @@ import type { BoardState, JudgeResult, Level } from '@/lib/types';
 
 /**
  * 막혔을 때 두 단계 힌트.
- * - 연결을 바꾸지 않고 5초가 지나면 "힌트 보기" 버튼을 띄운다(ready). 누르면 글 힌트가 펼쳐진다(hint).
+ * - 회로가 아직 작동하지 않는데 5초 동안 마우스를 움직이지 않으면(클릭·터치·키 입력도 없고 회로도 그대로면)
+ *   "힌트 보기" 버튼을 띄운다(ready). 움직이면 5초를 처음부터 다시 센다. 누르면 글 힌트가 펼쳐진다(hint).
+ *   버튼이 뜬 뒤에는 마우스를 움직여도 사라지지 않는다(눌러야 하니까).
  * - 글 힌트를 펼친 뒤 5초가 지나도 회로를 고치지 못했으면 "시범 보기"를 띄운다(demoReady).
- *   누르면 회로판 위 시범이 나온다 (시범은 회로가 작동할 때까지 S4Mission이 끝까지 이어 간다).
+ *   누르면 다음 동작 하나를 회로판 위에서 보여 준다 (S4Mission). 회로가 바뀌면 시범은 끝나고 다시 처음부터.
  * 힌트를 펼칠 때마다 onShown을 부른다(hintCount 기록).
  * 회로가 바뀌면(lastChangedAt이 바뀌면) 버튼과 힌트는 사라지고 타이머가 다시 시작된다.
  */
@@ -28,11 +30,22 @@ export function useHint(
   const [openedTime, setOpenedTime] = useState(0);
   const [demoReadyAt, setDemoReadyAt] = useState<number | null>(null);
 
+  // 힌트를 줄 상황이면 5초를 센다. 이 기기에서 마우스를 움직이거나 누르거나 키를 치면 처음부터 다시 센다.
+  // (회로가 바뀌면 lastChangedAt이 바뀌어 이 effect가 다시 시작되므로 그때도 처음부터)
   useEffect(() => {
     if (!candidate || readyAt === board.lastChangedAt) return;
-    const wait = Math.max(0, HINT_DELAY_MS - (Date.now() - board.lastChangedAt));
-    const timer = setTimeout(() => setReadyAt(board.lastChangedAt), wait);
-    return () => clearTimeout(timer);
+    const at = board.lastChangedAt;
+    let timer = setTimeout(() => setReadyAt(at), HINT_DELAY_MS);
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setReadyAt(at), HINT_DELAY_MS);
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
+    events.forEach((e) => window.addEventListener(e, restart, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, restart));
+    };
   }, [candidate, readyAt, board.lastChangedAt]);
 
   const ready = candidate !== null && readyAt === board.lastChangedAt;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { judge } from './judge';
-import { boardComponents } from '@/data/boards';
-import { nextFix, planFixes, solutions } from './nextFix';
+import { boardComponents, boardLayout } from '@/data/boards';
+import { crossingCount, nextFix, planFixes, solutions } from './nextFix';
 import type { BoardId, PartKind, Wire } from '@/lib/types';
 
 const W = (pairs: [string, string][]): Wire[] => pairs.map(([from, to], i) => ({ id: `w${i}`, from, to }));
@@ -76,5 +76,38 @@ describe('nextFix (두 번째 힌트: 직접 보여 주기)', () => {
   it('이미 작동하면 할 일이 없다', () => {
     const wires = W([['bat1.plus', 'load.a'], ['load.b', 'sw.a'], ['sw.b', 'bat1.minus']]);
     expect(planFixes('A', 'bulb', { wires, switchClosed: true })).toEqual([]);
+  });
+
+  describe('시범이 안내하는 전선은 X자로 엇갈리지 않는다', () => {
+    /** 다 따라 했을 때 전선들 (단자 사이 직선으로 본다) */
+    const finalWires = (board: BoardId, part: PartKind, wires: Wire[]) => {
+      let now = [...wires];
+      planFixes(board, part, { wires, switchClosed: true }).forEach((f, i) => {
+        if (f.kind === 'remove') now = now.filter((w) => w.id !== f.wireId);
+        if (f.kind === 'add') now = [...now, { id: `n${i}`, from: f.from, to: f.to }];
+      });
+      return now;
+    };
+    const crossings = (board: BoardId, part: PartKind, wires: Wire[]) => {
+      const pos = new Map(boardLayout(board, part).flatMap((l) => l.terminals.map((t) => [t.id, t] as const)));
+      return crossingCount(wires.map((w) => [w.from, w.to] as const), pos);
+    };
+
+    for (const board of ['A', 'B'] as const) {
+      for (const part of ['bulb', 'buzzer', 'motor'] as const) {
+        it(`${board} 회로판 ${part}: 빈 회로판에서 끝까지 따라 하면`, () => {
+          expect(crossings(board, part, finalWires(board, part, []))).toBe(0);
+        });
+      }
+    }
+
+    it('B 회로판에서 전지 둘과 전구 왼쪽까지 이었을 때 스위치는 아래-전지, 위-전구로 잇게 한다', () => {
+      const start = W([['bat1.minus', 'load.a'], ['bat1.plus', 'bat2.minus']]);
+      const wires = finalWires('B', 'bulb', start);
+      expect(crossings('B', 'bulb', wires)).toBe(0);
+      const keys = wires.map((w) => [w.from, w.to].sort().join('|'));
+      expect(keys).toContain('bat2.plus|sw.b');
+      expect(keys).toContain('load.b|sw.a');
+    });
   });
 });

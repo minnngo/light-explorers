@@ -28,6 +28,8 @@ export const COMMON = {
   prev: '이전',
   darkViewOn: '어둡게 보기',
   darkViewOff: '밝게 보기',
+  /** 달 버튼을 처음 볼 때 한 번 뜨는 안내 */
+  darkViewTip: '달 버튼을 눌러 주변을 어둡게 해 보세요',
   boardA: 'A 회로 (전지 1개)',
   boardB: 'B 회로 (전지 2개)',
   myPrediction: '내 예상',
